@@ -1,0 +1,367 @@
+<title>His family forgot him</title>
+<meta name="claude:search" content="A silent 10-second vertical stickman animation, scene 2 of The Day Nobody Remembers. Alex walks into the family dining room and waves, but his father and mother do not recognise him. Play, pause, replay and scrub controls.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@500&display=swap">
+<style>
+  /* Layout: one 9:16 film frame centred on a dark page, slim transport bar under it (same player as clip 1). */
+  :root { --bg:#120f17; --fg:#ece7f1; --muted:#a59db0; --line:#2d2535; --panel:#1b1622; --accent:#d8cce8; color-scheme:dark; }
+  html, body { min-height:100%; }
+  body { margin:0; background:var(--bg); color:var(--fg); font-family:Inter,system-ui,sans-serif;
+    padding-block:16px; padding-left:max(16px,env(safe-area-inset-left,0px)); padding-right:max(16px,env(safe-area-inset-right,0px));
+    display:flex; flex-direction:column; align-items:center; gap:12px; }
+  .frame, .bar, .cap { width:min(100%,calc((100svh - 130px) * 9 / 16)); min-width:0; }
+  .frame { aspect-ratio:9/16; border-radius:10px; overflow:hidden; background:#aebccd; box-shadow:0 0 0 1px var(--line),0 24px 60px rgba(0,0,0,.55); }
+  .frame svg { display:block; width:100%; height:100%; }
+  .bar { display:flex; align-items:center; gap:10px; }
+  .bar button { flex:none; font:500 13px/1 Inter,system-ui,sans-serif; color:var(--fg); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:9px 13px; cursor:pointer; }
+  .bar button:hover { border-color:var(--accent); }
+  .bar button:focus-visible, .bar input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .bar input { flex:1; min-width:0; accent-color:var(--accent); }
+  .bar output { flex:none; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; min-width:6.2em; text-align:right; }
+  .cap { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0; }
+</style>
+
+<div class="frame"><svg id="stage" viewBox="0 0 1080 1920" role="img" aria-label="Alex greets his parents at breakfast and they do not recognise him"></svg></div>
+<div class="bar">
+  <button id="btnPlay" type="button">Pause</button>
+  <button id="btnReplay" type="button">Replay</button>
+  <input id="scrub" type="range" min="0" max="10" step="0.01" value="0" aria-label="Timeline">
+  <output id="time" for="scrub"></output>
+</div>
+<p class="cap">Clip 2 · 9:16 · silent</p>
+
+<script>
+/* ================= SHARED HELPERS ================= */
+var NS = 'http://www.w3.org/2000/svg', INK = '#14101a';
+var $ = function (id) { return document.getElementById(id); };
+var clamp = function (x, a, b) { return x < a ? a : x > b ? b : x; };
+var lerp = function (a, b, u) { return a + (b - a) * u; };
+var sm = function (x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+var ramp = function (t, a, b) { return sm((t - a) / (b - a)); };
+var f1 = function (n) { return (Math.round(n * 10) / 10).toString(); };
+
+function make(parent, tag, attrs) {
+  var e = document.createElementNS(NS, tag);
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  parent.appendChild(e); return e;
+}
+function set(e, attrs) { for (var k in attrs) e.setAttribute(k, attrs[k]); }
+// keyframes [[time, value], ...] eased between neighbours
+function curve(k) {
+  return function (t) {
+    if (t <= k[0][0]) return k[0][1];
+    for (var i = 1; i < k.length; i++) if (t <= k[i][0]) return lerp(k[i - 1][1], k[i][1], ramp(t, k[i - 1][0], k[i][0]));
+    return k[k.length - 1][1];
+  };
+}
+function ik(S, T, L1, L2, side) {
+  var dx = T[0] - S[0], dy = T[1] - S[1], d = Math.sqrt(dx * dx + dy * dy) || 1;
+  var dd = Math.min(d, L1 + L2 - 0.01), ux = dx / d, uy = dy / d;
+  var a = (L1 * L1 - L2 * L2 + dd * dd) / (2 * dd), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+  return { e: [S[0] + ux * a - side * h * uy, S[1] + uy * a + side * h * ux], h: [S[0] + ux * dd, S[1] + uy * dd] };
+}
+function pts(a) { return a.map(function (p) { return f1(p[0]) + ',' + f1(p[1]); }).join(' '); }
+function lens(w, uy, ly) { return 'M' + (-w) + ' 0Q0 ' + uy.toFixed(1) + ' ' + w + ' 0Q0 ' + ly.toFixed(1) + ' ' + (-w) + ' 0Z'; }
+
+/* ================= ALEX: shared character component ================= */
+function createAlex(parent, idPrefix) {
+  idPrefix = idPrefix || 'alex';
+  var root = make(parent, 'g', {});
+  var shadow = make(root, 'ellipse', { cx: 0, cy: 4, rx: 96, ry: 15, fill: '#1d2036', opacity: .28 });
+  var body = make(root, 'g', { fill: 'none', stroke: INK, 'stroke-width': 5.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  var armFar = make(body, 'polyline', {}), handFar = make(body, 'circle', { r: 8, fill: '#fdfbfe' });
+  var legFar = make(body, 'polyline', {}), legNear = make(body, 'polyline', {});
+  var torso = make(body, 'line', {}), neck = make(body, 'line', {});
+  var armNear = make(body, 'polyline', {}), handNear = make(body, 'circle', { r: 9.5, fill: '#fdfbfe' });
+  var finger = make(body, 'line', {});
+  var head = make(root, 'g', {});
+  make(head, 'circle', { r: 56, fill: '#fdfbfe', stroke: INK, 'stroke-width': 5.5 });
+  var face = make(head, 'g', {});
+  function eye(id) {
+    var g = make(face, 'g', {});
+    var white = make(g, 'path', { fill: '#fff', stroke: INK, 'stroke-width': 3.4, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+    var clip = make(make(g, 'clipPath', { id: id }), 'path', {});
+    var pupil = make(make(g, 'g', { 'clip-path': 'url(#' + id + ')' }), 'circle', { r: 4.3, fill: INK });
+    return { g: g, white: white, clip: clip, pupil: pupil };
+  }
+  var eL = eye(idPrefix + 'EyeL'), eR = eye(idPrefix + 'EyeR');
+  var browAttr = { fill: 'none', stroke: INK, 'stroke-width': 4, 'stroke-linecap': 'round' };
+  var browL = make(face, 'path', browAttr), browR = make(face, 'path', browAttr);
+  var mouth = make(face, 'path', { stroke: INK, 'stroke-width': 3.4, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+  var sweat = make(head, 'path', { d: 'M0 -13C7 -3 9 4 0 9C-9 4 -7 -3 0 -13Z', fill: '#eaf3ff', stroke: INK, 'stroke-width': 3 });
+
+  return function (p) {
+    set(root, { transform: 'translate(' + f1(p.x) + ' ' + p.y + ') scale(' + p.scale + ')' });
+    var hip = [0, -242 + p.bob], lr = p.lean * Math.PI / 180;
+    var S = [hip[0] + 130 * Math.sin(lr), hip[1] - 130 * Math.cos(lr)];
+    var phi = (p.lean + p.neck) * Math.PI / 180;
+    var H = [S[0] + 76 * Math.sin(phi), S[1] - 76 * Math.cos(phi)];
+    [[legFar, p.footFar], [legNear, p.footNear]].forEach(function (a) {
+      var k = ik(hip, a[1], 127, 123, -1); set(a[0], { points: pts([hip, k.e, k.h]) });
+    });
+    set(torso, { x1: hip[0], y1: hip[1], x2: S[0], y2: S[1] });
+    set(neck, { x1: S[0], y1: S[1], x2: S[0] + 20 * Math.sin(phi), y2: S[1] - 20 * Math.cos(phi) });
+    [[armFar, handFar, p.swingFar, -1], [armNear, handNear, p.swingNear, 1]].forEach(function (a) {
+      var k;
+      var angles = a[3] > 0 ? p.armNear : p.armFar; // optional [shoulder, forearm] degrees
+      if (angles) {
+        var r1 = angles[0] * Math.PI / 180, r2 = angles[1] * Math.PI / 180;
+        var E = [S[0] + 100 * Math.sin(r1), S[1] + 100 * Math.cos(r1)];
+        k = { e: E, h: [E[0] + 100 * Math.sin(r2), E[1] + 100 * Math.cos(r2)] };
+      } else k = ik(S, [S[0] + a[2] + a[3] * 22, S[1] + 188], 100, 100, 1);
+      if (a[3] > 0) set(finger, { x1: k.h[0], y1: k.h[1], x2: k.h[0] - 24, y2: k.h[1] + 8, opacity: p.point || 0 });
+      set(a[0], { points: pts([S, k.e, k.h]) }); set(a[1], { cx: k.h[0], cy: k.h[1] });
+    });
+    set(head, { transform: 'translate(' + f1(H[0]) + ' ' + f1(H[1]) + ') rotate(' + p.tilt.toFixed(2) + ')' });
+    var fx = p.turn * 20, esp = 17 - 3 * Math.abs(p.turn);
+    set(face, { transform: 'translate(' + fx.toFixed(1) + ' ' + (-7 * p.up).toFixed(1) + ')' });
+    var w = 9.5 + 1.2 * Math.max(0, p.eye - 1), ld = lens(w, 7 - 19 * p.eye, 7 + 5 * p.eye);
+    [[eL, -esp], [eR, esp]].forEach(function (a) {
+      var e = a[0];
+      set(e.g, { transform: 'translate(' + a[1].toFixed(1) + ' 2)' });
+      set(e.white, { d: ld, fill: p.eye < .06 ? 'none' : '#fff' }); set(e.clip, { d: ld });
+      set(e.pupil, { cx: p.lookX.toFixed(1), cy: p.lookY.toFixed(1) });
+    });
+    var by = -17 - p.brow, bt = p.worry;
+    set(browL, { d: 'M' + f1(-esp - 14) + ' ' + f1(by + bt * .4) + 'Q' + f1(-esp - 2) + ' ' + f1(by - 4) + ' ' + f1(-esp + 9) + ' ' + f1(by - bt) });
+    set(browR, { d: 'M' + f1(esp + 14) + ' ' + f1(by + bt * .4) + 'Q' + f1(esp + 2) + ' ' + f1(by - 4) + ' ' + f1(esp - 9) + ' ' + f1(by - bt) });
+    var o = p.open, mw = 11 - 3 * o;
+    set(mouth, { transform: 'translate(' + (fx * .15).toFixed(1) + ' 29)', fill: o > .05 ? '#fff' : 'none',
+      d: 'M' + (-mw) + ' 0Q0 ' + f1(p.frown - 8 * o) + ' ' + mw + ' 0Q0 ' + f1(p.frown + 20 * o) + ' ' + (-mw) + ' 0Z' });
+    set(sweat, { opacity: p.sweat.toFixed(2), transform: 'translate(' + f1(47 + fx * .2) + ' ' + f1(-28 + 16 * p.sweat) + ')' });
+  };
+}
+
+
+/* ================= PARENTS: independent component, never uses Alex's design ================= */
+function createParent(layer, s) {
+  var root = make(layer, 'g', { 'data-character': s.name, transform: 'translate(' + s.x + ' ' + s.y + ')' });
+  var line = { fill: 'none', stroke: '#2e2530', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  function path(parent, attrs) { return make(parent, 'path', Object.assign({}, line, attrs)); }
+  var legL = path(root, { stroke: s.pants, 'stroke-width': s.female ? 21 : 26 }), legR = path(root, { stroke: s.pants, 'stroke-width': s.female ? 21 : 26 });
+  var torso = make(root, 'path', { fill: s.shirt, stroke: '#2e2530', 'stroke-width': 4, 'stroke-linejoin': 'round' });
+  var neck = path(root, { stroke: s.skin, 'stroke-width': s.female ? 17 : 22 });
+  var head = make(root, 'g', {});
+  if (s.female) make(head, 'path', { d: 'M-45 -12Q-48 -62 0 -60Q48 -62 45 -12L56 58Q32 70 22 46H-22Q-32 70 -56 58Z', fill: s.hair });
+  var r = s.headR;
+  make(head, 'ellipse', { cx: 0, cy: 0, rx: r - 4, ry: r, fill: s.skin, stroke: '#2e2530', 'stroke-width': 4 });
+  make(head, 'path', { fill: s.hair, d: s.female ? 'M-43 6Q-52 -58 0 -56Q52 -58 43 6Q36 -28 14 -32Q-6 -14 -39 -18Z' : 'M-50 -4Q-58 -64 4 -62Q58 -62 50 -4Q44 -38 18 -36Q-8 -26 -42 -32Z' });
+  var face = make(head, 'g', {});
+  var eyes = [-16, 16].map(function (x) {
+    var g = make(face, 'g', {});
+    var white = make(g, 'ellipse', { cx: x, cy: 0, rx: 8, fill: '#fff', stroke: '#2e2530', 'stroke-width': 2.5 });
+    return { white: white, pupil: make(g, 'circle', { r: 3.8, fill: '#2e2530' }), x: x };
+  });
+  var brows = path(face, { 'stroke-width': s.female ? 3.5 : 5 }), mouth = path(face, { 'stroke-width': 3.5 });
+  function arm() { return { up: path(root, { stroke: s.shirt, 'stroke-width': s.female ? 19 : 24 }), low: path(root, { stroke: s.skin, 'stroke-width': s.female ? 12 : 15 }) }; }
+  var arms = [arm(), arm()];
+  var hands = [0, 1].map(function () { return make(root, 'circle', { r: s.female ? 10 : 13, fill: s.skin, stroke: '#2e2530', 'stroke-width': 3 }); });
+  var finger = path(root, { stroke: s.skin, 'stroke-width': 8 });
+
+  return function (p) {
+    var u = p.stand, hipY = lerp(-s.seat, -s.leg, u), shY = hipY - s.torso, lean = 22 * Math.sin(Math.PI * u);
+    [[legL, -1], [legR, 1]].forEach(function (a) {
+      var k = a[1];
+      set(a[0], { d: 'M' + k * 18 + ' ' + f1(hipY) + 'L' + f1(k * lerp(46, 25, u)) + ' ' + f1(-s.leg / 2) + 'L' + f1(k * lerp(46, 30, u)) + ' 0' });
+    });
+    var sw = s.shoulder, hw = s.waist, br = p.breath;
+    set(torso, { d: 'M' + (-sw) + ' ' + f1(shY + 8 + br) + 'Q0 ' + f1(shY - 14 + br) + ' ' + sw + ' ' + f1(shY + 8 + br) + 'L' + hw + ' ' + f1(hipY + 6) + 'Q0 ' + f1(hipY + 18) + ' ' + (-hw) + ' ' + f1(hipY + 6) + 'Z' });
+    var hy = shY - s.neck + lean * .4 + br;
+    set(neck, { d: 'M0 ' + f1(shY + br) + 'L0 ' + f1(hy + r - 8) });
+    set(head, { transform: 'translate(' + f1(p.turn * 4) + ' ' + f1(hy) + ') rotate(' + f1(p.tilt) + ')' });
+    set(face, { transform: 'translate(' + f1(p.turn * 15) + ' ' + f1(p.down * 6) + ')' });
+    eyes.forEach(function (e) {
+      set(e.white, { ry: f1(p.blink ? 1 : 6 + 3 * p.surprise) });
+      set(e.pupil, { cx: f1(e.x + p.turn * 3), cy: f1(p.down * 2.5), opacity: p.blink ? 0 : 1 });
+    });
+    var by = -15 - 9 * p.brow;
+    set(brows, { d: 'M-26 ' + f1(by + 2) + 'Q-16 ' + f1(by - 5) + ' -6 ' + f1(by - 2 * p.brow) + 'M6 ' + f1(by + 3 * p.brow) + 'Q16 ' + f1(by - 3) + ' 26 ' + f1(by + 4) });
+    set(mouth, { d: 'M-12 26Q0 ' + f1(26 + 8 * (1 - p.brow) - 6 * p.brow) + ' 12 ' + f1(26 + 2 * p.brow) });
+    [p.left, p.right].forEach(function (target, i) {
+      var side = i ? 1 : -1, S = [side * (sw - 6), shY + 22 + br], k = ik(S, target, s.arm, s.arm - 4, -side);
+      set(arms[i].up, { d: 'M' + pts([S, k.e]).replace(' ', 'L') });
+      set(arms[i].low, { d: 'M' + pts([k.e, k.h]).replace(' ', 'L') });
+      set(hands[i], { cx: f1(k.h[0]), cy: f1(k.h[1]) });
+      if (!i) set(finger, { d: 'M' + f1(k.h[0] - 8) + ' ' + f1(k.h[1]) + 'h-22', opacity: p.point.toFixed(2) });
+    });
+  };
+}
+
+/* ================= SCENE 2: createScene2(svg, {duration}) returns {duration, root, render(t)} ================= */
+function createScene2(svg, options) {
+  var duration = (options && options.duration) || 10;
+  var root = make(svg, 'g', { id: 's2-root' });
+  var defs = make(root, 'defs', {});
+  function grad(tag, id, attrs, stops) {
+    var g = make(defs, tag, Object.assign({ id: id }, attrs));
+    stops.forEach(function (s) { make(g, 'stop', { offset: s[0], 'stop-color': s[1], 'stop-opacity': s[2] === undefined ? 1 : s[2] }); });
+  }
+  grad('linearGradient', 's2-wall', { x1: 0, y1: 0, x2: 1, y2: 0 }, [[0, '#b9a291'], [.6, '#e3cdb6'], [1, '#d3bba5']]);
+  grad('linearGradient', 's2-floor', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, '#a07a64'], [1, '#c39b7d']]);
+  grad('linearGradient', 's2-sky', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, '#cfe3f2'], [1, '#ffe7bd']]);
+  grad('linearGradient', 's2-beam', { x1: 1, y1: 0, x2: 0, y2: 1 }, [[0, '#ffe3a8', .55], [1, '#ffe3a8', 0]]);
+  grad('radialGradient', 's2-vig', { cx: .5, cy: .55, r: .75 }, [[.55, '#1d0f14', 0], [1, '#1d0f14', .55]]);
+
+  var cam = make(root, 'g', {});
+  var room = make(cam, 'g', {});
+  function R(g, x, y, w, h, fill, extra) { return make(g, 'rect', Object.assign({ x: x, y: y, width: w, height: h, fill: fill }, extra || {})); }
+  function P(g, d, fill, extra) { return make(g, 'path', Object.assign({ d: d, fill: fill }, extra || {})); }
+  // back wall, floor, left side wall
+  R(room, -20, -20, 1120, 1480, 'url(#s2-wall)');
+  P(room, 'M-20 1440H1100V1940H-20Z', 'url(#s2-floor)');
+  for (var i = -3; i < 11; i++) P(room, 'M' + (540 + (i * 130 - 520) * .8) + ' 1440L' + (540 + (i * 130 - 520) * 1.6) + ' 1940', 'none', { stroke: '#8f6a56', 'stroke-width': 3, opacity: .55 });
+  R(room, 190, 1414, 910, 26, '#f1e3d3');
+  P(room, 'M-20 250L190 400V1440L-20 1885Z', '#a58d80');
+  // doorway on the left wall, hallway beyond
+  P(room, 'M0 590L166 690V1500L0 1850Z', '#f4e7d8');
+  P(room, 'M14 625L148 706V1490L14 1796Z', '#4d3b3f');
+  P(room, 'M14 1796L148 1490L92 1470L14 1620Z', '#6b5149');
+  // window
+  R(room, 578, 396, 404, 450, '#f8eee1', { rx: 8 }); R(room, 598, 416, 364, 410, 'url(#s2-sky)');
+  make(room, 'circle', { cx: 880, cy: 520, r: 46, fill: '#fff3cf' });
+  P(room, 'M598 760Q690 690 770 750Q870 680 962 740V826H598Z', '#b7c4a8');
+  R(room, 773, 416, 14, 410, '#f8eee1'); R(room, 598, 612, 364, 12, '#f8eee1'); R(room, 560, 840, 440, 24, '#eadbc8', { rx: 5 });
+  // picture frame
+  R(room, 300, 520, 170, 210, '#f6ebdd'); R(room, 316, 536, 138, 178, '#c4a998'); make(room, 'circle', { cx: 385, cy: 604, r: 32, fill: '#ead8c4' });
+  P(room, 'M316 690Q380 630 454 684V714H316Z', '#a88c7d');
+  // table shadow
+  make(room, 'ellipse', { cx: 570, cy: 1545, rx: 470, ry: 55, fill: '#3b231c', opacity: .25 });
+
+  // two chairs on the far side
+  function chair(x) {
+    var g = make(cam, 'g', {});
+    var wood = { stroke: '#6d4a37', 'stroke-width': 18, 'stroke-linecap': 'round' };
+    P(g, 'M' + (x - 92) + ' 1042V1440M' + (x + 92) + ' 1042V1440', 'none', wood);
+    R(g, x - 92, 1040, 184, 54, '#855d46', { rx: 16 }); R(g, x - 92, 1126, 184, 30, '#855d46', { rx: 10 }); R(g, x - 104, 1300, 208, 28, '#855d46', { rx: 8 });
+    return g;
+  }
+  var FX = 335, MX = 828;
+  var fatherChair = chair(FX); chair(MX);
+
+  var cast = make(cam, 'g', {});
+  var father = createParent(cast, { name: 'father', x: FX, y: 1440, shirt: '#3f6fb5', pants: '#3b3f55', skin: '#d9a27c', hair: '#241a1c',
+    seat: 140, leg: 270, torso: 150, neck: 78, headR: 54, shoulder: 70, waist: 46, arm: 92 });
+  var mother = createParent(cast, { name: 'mother', x: MX, y: 1440, female: true, shirt: '#e2729a', pants: '#5a4660', skin: '#edbd9a', hair: '#4a2b22',
+    seat: 140, leg: 235, torso: 130, neck: 68, headR: 46, shoulder: 50, waist: 38, arm: 78 });
+
+  // table with breakfast
+  var table = make(cam, 'g', {});
+  P(table, 'M214 1300V1520M920 1300V1520', 'none', { stroke: '#7a533d', 'stroke-width': 24, 'stroke-linecap': 'round' });
+  P(table, 'M168 1310V1568M968 1310V1568', 'none', { stroke: '#8a5f46', 'stroke-width': 34, 'stroke-linecap': 'round' });
+  P(table, 'M196 1226H944L1000 1310H136Z', '#c18d66', { stroke: '#7a533d', 'stroke-width': 4, 'stroke-linejoin': 'round' });
+  R(table, 136, 1310, 864, 34, '#9d6e50', { rx: 6 });
+  function setting(x, dir) {
+    make(table, 'ellipse', { cx: x, cy: 1271, rx: 72, ry: 22, fill: '#fbf7f0', stroke: '#b9a999', 'stroke-width': 3 });
+    R(table, x - 36, 1255, 40, 24, '#d99a4e', { rx: 8 });
+    make(table, 'circle', { cx: x + 26, cy: 1268, r: 17, fill: '#fff' }); make(table, 'circle', { cx: x + 26, cy: 1267, r: 7, fill: '#f2b32c' });
+    var c = x + dir * 112;
+    P(table, 'M' + (c + 20) + ' 1244q22 4 0 24', 'none', { stroke: '#eee6dc', 'stroke-width': 7 });
+    R(table, c - 20, 1232, 40, 44, '#f4eee6', { rx: 8, stroke: '#b9a999', 'stroke-width': 3 });
+  }
+  setting(FX + 5, 1); setting(MX - 5, -1);
+  make(table, 'ellipse', { cx: 570, cy: 1546, rx: 70, ry: 10, fill: '#3b231c', opacity: .15 });
+
+  var beam = P(cam, 'M600 420L962 420L520 1700L-20 1560Z', 'url(#s2-beam)', { opacity: .6 });
+  var alex = createAlex(make(cam, 'g', { 'data-character': 'alex' }), 's2-alex');
+  var dread = R(root, 0, 0, 1080, 1920, '#241536', { opacity: 0 });
+  R(root, 0, 0, 1080, 1920, 'url(#s2-vig)');
+
+  // ---- timeline, authored over 10 s and stretched to `duration` ----
+  var X0 = 82, X1 = 535, V = (X1 - X0) / 1.7, SCALE = 1.1, STRIDE = 170;
+  function alexX(t) { var d = clamp(t - 1.4, 0, .6); return X0 + V * Math.min(t, 1.4) + V * (d - d * d / 1.2); }
+  var F = {
+    turn: curve([[0, .7], [1.6, .65], [2.2, .05], [3.2, 0], [3.7, -.5], [4.4, .5], [4.9, 0], [5.4, -.55], [6.9, -.5], [7.4, 0], [10, 0]]),
+    smile: curve([[0, 10], [3.4, 10], [4.8, 6], [6.6, 3], [7.4, -5]]),
+    eye: curve([[0, .85], [6.9, .85], [7.5, 1.2], [10, 1.25]]),
+    brow: curve([[0, 0], [4, 1], [6.9, 3], [7.5, 11], [10, 11]]),
+    worry: curve([[0, 0], [4.2, 2], [6.9, 3], [7.5, 6], [10, 7]]),
+    open: curve([[0, 0], [7.0, 0], [7.6, .8], [10, .7]]),
+    // shoulder and elbow angles (degrees from straight down) for Alex's near arm
+    sh: curve([[0, -12], [2.0, -12], [2.35, 100], [2.85, 100], [3.35, -12], [7.3, -12], [8.0, 84], [10, 84]]),
+    el: curve([[0, 26], [2.0, 26], [2.3, 160], [2.45, 190], [2.6, 150], [2.75, 188], [2.9, 160], [3.35, 26], [7.3, 26], [8.0, -51], [10, -51]]),
+    cs: curve([[0, 1], [5, 1.02], [7, 1.1], [9.4, 1.27], [10, 1.28]]),
+    cx: curve([[0, 540], [5, 540], [9.4, 515]]),
+    cy: curve([[0, 960], [5, 970], [7, 1050], [9.4, 1200]])
+  };
+
+  function render(time) {
+    var t = clamp(time * 10 / duration, 0, 10);
+    var cs = F.cs(t), cx = clamp(F.cx(t), 540 / cs, 1080 - 540 / cs), cy = clamp(F.cy(t), 960 / cs, 1920 - 960 / cs);
+    set(cam, { transform: 'translate(540 960) scale(' + cs.toFixed(4) + ') translate(' + f1(-cx) + ' ' + f1(-cy) + ')' });
+
+    // Alex
+    var x = alexX(t), w = sm(clamp((2 - t) / .6, 0, 1) * 1.6), phase = (x - X0) / (STRIDE * SCALE);
+    function foot(offset, rest) {
+      var p = (phase + offset) % 1, rel, lift = 0;
+      if (p < .5) rel = STRIDE * (.25 - p);
+      else { var u = (p - .5) * 2; rel = STRIDE * (-.25 + .5 * sm(u)); lift = 34 * Math.sin(Math.PI * u); }
+      return [lerp(rest, rel, w), -lift * w];
+    }
+    var swing = 24 * Math.cos(phase * 2 * Math.PI) * w;
+    var point = ramp(t, 7.7, 8.1);
+    alex({
+      x: x, y: 1790, scale: SCALE,
+      bob: lerp(Math.sin(t * 2.4) * 1.5, 7 * Math.abs(Math.sin(phase * 2 * Math.PI)), w),
+      footNear: foot(0, 30), footFar: foot(.5, -26),
+      armNear: [F.sh(t) - swing, F.el(t) - swing], armFar: [-26 + swing, 12 + swing],
+      lean: 5 * w - 3 * ramp(t, 7, 7.6), neck: 0, tilt: 3 * w - 4 * ramp(t, 7, 7.6),
+      turn: F.turn(t), up: .5 * ramp(t, 1.9, 2.3) * (1 - ramp(t, 7, 7.5)),
+      eye: (t > 3.5 && t < 3.6) || (t > 6.2 && t < 6.3) ? .08 : F.eye(t),
+      lookX: F.turn(t) * 5, lookY: 0, brow: F.brow(t), worry: F.worry(t),
+      frown: F.smile(t), open: F.open(t), sweat: ramp(t, 8.4, 9), point: point
+    });
+
+    // parents: notice Alex, grow confused, glance at each other
+    var notice = ramp(t, 2.05, 2.7), confused = ramp(t, 3.0, 3.7), glance = ramp(t, 3.8, 4.15) * (1 - ramp(t, 4.6, 4.95));
+    var br = Math.sin(t * 2.2) * 1.5;
+    var stand = ramp(t, 5.2, 6.4), gesture = ramp(t, 6.0, 6.8);
+    set(fatherChair, { transform: 'translate(' + f1(-16 * ramp(t, 5, 5.5)) + ' ' + f1(-24 * ramp(t, 5, 5.5)) + ')' });
+    var mix = function (a, b, u) { return [lerp(a[0], b[0], u), lerp(a[1], b[1], u)]; };
+    father({
+      stand: stand, breath: br, blink: t > 1.1 && t < 1.2,
+      turn: lerp(lerp(.15, .75, notice), 1, glance), down: lerp(.2, 1, notice) * (1 - glance),
+      tilt: 8 * confused * (1 - .6 * stand), brow: confused, surprise: confused,
+      left: mix(mix([-50, -218], [-92, -270], stand), [-180, -392], gesture),
+      right: mix([46, -218], [88, -272], stand), point: gesture
+    });
+    mother({
+      stand: 0, breath: -br, blink: t > 1.5 && t < 1.6,
+      turn: lerp(lerp(-.15, -.75, notice), -1, glance), down: lerp(.2, 1, notice) * (1 - glance),
+      tilt: -9 * confused, brow: confused, surprise: confused,
+      left: [-34, -214], right: [34, -214], point: 0
+    });
+
+    set(beam, { opacity: (.6 - .3 * ramp(t, 6.5, 9)).toFixed(3) });
+    set(dread, { opacity: (.24 * ramp(t, 7, 9)).toFixed(3) });
+  }
+  render(0);
+  return { duration: duration, root: root, render: render };
+}
+
+/* ================= PLAYER (drop this part when stitching the eight scenes) ================= */
+(function () {
+  var scene = createScene2(document.getElementById('stage'), { duration: 10 });
+  var D = scene.duration, $ = function (id) { return document.getElementById(id); };
+  var t = 0, playing = true, last = 0, btnPlay = $('btnPlay'), scrub = $('scrub'), out = $('time');
+  scrub.max = D;
+  function sync() {
+    scrub.value = t; out.textContent = t.toFixed(2) + ' / ' + D.toFixed(2) + ' s';
+    btnPlay.textContent = playing ? 'Pause' : (t >= D ? 'Play again' : 'Play');
+  }
+  function frame(ts) {
+    if (playing) {
+      if (!last) last = ts;
+      t += (ts - last) / 1000; last = ts;
+      if (t >= D) { t = D; playing = false; last = 0; }
+      scene.render(t); sync();
+    }
+    requestAnimationFrame(frame);
+  }
+  function replay() { t = 0; playing = true; last = 0; }
+  btnPlay.addEventListener('click', function () { if (t >= D) replay(); else { playing = !playing; last = 0; } sync(); });
+  $('btnReplay').addEventListener('click', function () { replay(); sync(); });
+  scrub.addEventListener('input', function () { playing = false; last = 0; t = clamp(parseFloat(scrub.value) || 0, 0, D); scene.render(t); sync(); });
+  window.__seek = function (x) { playing = false; last = 0; t = clamp(x, 0, D); scene.render(t); sync(); };
+  sync(); requestAnimationFrame(frame);
+})();
+</script>
