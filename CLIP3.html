@@ -1,0 +1,408 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The city has forgotten</title>
+<meta name="claude:search" content="A silent 8-second vertical stickman animation, scene 3 of The Day Nobody Remembers. Alex walks into a daytime city street where three pedestrians grow confused and a giant public screen shows that nobody remembers yesterday. Play, pause, replay and scrub controls.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@500&display=swap">
+<style>
+  /* Layout: one 9:16 film frame centred on a dark page, slim transport bar under it (same player as clip 1). */
+  :root { --bg:#120f17; --fg:#ece7f1; --muted:#a59db0; --line:#2d2535; --panel:#1b1622; --accent:#d8cce8; color-scheme:dark; }
+  html, body { min-height:100%; }
+  body { margin:0; background:var(--bg); color:var(--fg); font-family:Inter,system-ui,sans-serif;
+    padding-block:16px; padding-left:max(16px,env(safe-area-inset-left,0px)); padding-right:max(16px,env(safe-area-inset-right,0px));
+    display:flex; flex-direction:column; align-items:center; gap:12px; }
+  .frame, .bar, .cap { width:min(100%,calc((100svh - 130px) * 9 / 16)); min-width:0; }
+  .frame { aspect-ratio:9/16; border-radius:10px; overflow:hidden; background:#aebccd; box-shadow:0 0 0 1px var(--line),0 24px 60px rgba(0,0,0,.55); }
+  .frame svg { display:block; width:100%; height:100%; }
+  .bar { display:flex; align-items:center; gap:10px; }
+  .bar button { flex:none; min-height:44px; font:500 13px/1 Inter,system-ui,sans-serif; color:var(--fg); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:9px 13px; cursor:pointer; touch-action:manipulation; }
+  .bar button:hover { border-color:var(--accent); }
+  .bar button:focus-visible, .bar input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .bar input { flex:1; min-width:0; accent-color:var(--accent); }
+  .bar output { flex:none; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; min-width:6.2em; text-align:right; }
+  .cap { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0; }
+</style>
+
+<div class="frame">
+<svg id="stage" viewBox="0 0 1080 1920" role="img" aria-label="Alex walks into a city street where nobody can remember yesterday">
+  <defs>
+    <linearGradient id="gSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9bfd8"/><stop offset="1" stop-color="#e3ebf3"/></linearGradient>
+    <linearGradient id="gGlass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d3e4f0"/><stop offset=".45" stop-color="#8ca6bd"/><stop offset="1" stop-color="#5f7790"/></linearGradient>
+    <linearGradient id="gWalk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#aab0bd"/><stop offset="1" stop-color="#cdd1da"/></linearGradient>
+    <linearGradient id="gScr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34406a"/><stop offset="1" stop-color="#1a1f38"/></linearGradient>
+    <radialGradient id="gGlow"><stop offset="0" stop-color="#b9ccff" stop-opacity=".8"/><stop offset="1" stop-color="#b9ccff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="gVig" cx=".5" cy=".5" r=".75"><stop offset=".55" stop-color="#0d1020" stop-opacity="0"/><stop offset="1" stop-color="#0d1020" stop-opacity=".55"/></radialGradient>
+    <clipPath id="clipScreen"><rect x="456" y="346" width="568" height="488" rx="10"/></clipPath>
+  </defs>
+  <g id="cam">
+    <rect x="-20" y="-20" width="1120" height="1960" fill="url(#gSky)"/>
+    <g id="city"></g>
+    <rect id="shade" x="-20" y="-20" width="1120" height="1960" fill="#141a33" opacity="0"/>
+    <ellipse id="screenGlow" cx="740" cy="590" rx="520" ry="450" fill="url(#gGlow)" opacity=".15"/>
+    <g id="screen"></g>
+    <g id="people"></g>
+  </g>
+  <rect id="dread" width="1080" height="1920" fill="#171236" opacity="0"/>
+  <rect width="1080" height="1920" fill="url(#gVig)"/>
+</svg>
+</div>
+
+<div class="bar">
+  <button id="btnPlay" type="button">Pause</button>
+  <button id="btnReplay" type="button">Replay</button>
+  <input id="scrub" type="range" min="0" max="8" step="0.01" value="0" aria-label="Timeline">
+  <output id="time" for="scrub">0.00 / 8.00 s</output>
+</div>
+<p class="cap">Clip 3 · 8 s · 9:16 · silent</p>
+
+<script>
+(function () {
+  var D = 8, NS = 'http://www.w3.org/2000/svg', INK = '#14101a';
+  var $ = function (id) { return document.getElementById(id); };
+  var clamp = function (x, a, b) { return x < a ? a : x > b ? b : x; };
+  var lerp = function (a, b, u) { return a + (b - a) * u; };
+  var sm = function (x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+  var ramp = function (t, a, b) { return sm((t - a) / (b - a)); };
+  var f1 = function (n) { return (Math.round(n * 10) / 10).toString(); };
+
+  function make(parent, tag, attrs) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    parent.appendChild(e); return e;
+  }
+  function set(e, attrs) { for (var k in attrs) e.setAttribute(k, attrs[k]); }
+  // keyframes [[time, value], ...] eased between neighbours
+  function curve(k) {
+    return function (t) {
+      if (t <= k[0][0]) return k[0][1];
+      for (var i = 1; i < k.length; i++) if (t <= k[i][0]) return lerp(k[i - 1][1], k[i][1], ramp(t, k[i - 1][0], k[i][0]));
+      return k[k.length - 1][1];
+    };
+  }
+  function ik(S, T, L1, L2, side) {
+    var dx = T[0] - S[0], dy = T[1] - S[1], d = Math.sqrt(dx * dx + dy * dy) || 1;
+    var dd = Math.min(d, L1 + L2 - 0.01), ux = dx / d, uy = dy / d;
+    var a = (L1 * L1 - L2 * L2 + dd * dd) / (2 * dd), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+    return { e: [S[0] + ux * a - side * h * uy, S[1] + uy * a + side * h * ux], h: [S[0] + ux * dd, S[1] + uy * dd] };
+  }
+  function pts(a) { return a.map(function (p) { return f1(p[0]) + ',' + f1(p[1]); }).join(' '); }
+  function lens(w, uy, ly) { return 'M' + (-w) + ' 0Q0 ' + uy.toFixed(1) + ' ' + w + ' 0Q0 ' + ly.toFixed(1) + ' ' + (-w) + ' 0Z'; }
+
+  /* ================= ALEX (same head, face, line weights and proportions as clip 1) ================= */
+  function createAlex(parent) {
+    var root = make(parent, 'g', {});
+    var shadow = make(root, 'ellipse', { cx: 0, cy: 4, rx: 96, ry: 15, fill: '#1d2036', opacity: .28 });
+    var body = make(root, 'g', { fill: 'none', stroke: INK, 'stroke-width': 5.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+    var armFar = make(body, 'polyline', {}), handFar = make(body, 'circle', { r: 8, fill: '#fdfbfe' });
+    var legFar = make(body, 'polyline', {}), legNear = make(body, 'polyline', {});
+    var torso = make(body, 'line', {}), neck = make(body, 'line', {});
+    var armNear = make(body, 'polyline', {}), handNear = make(body, 'circle', { r: 9.5, fill: '#fdfbfe' });
+    var head = make(root, 'g', {});
+    make(head, 'circle', { r: 56, fill: '#fdfbfe', stroke: INK, 'stroke-width': 5.5 });
+    var face = make(head, 'g', {});
+    function eye(id) {
+      var g = make(face, 'g', {});
+      var white = make(g, 'path', { fill: '#fff', stroke: INK, 'stroke-width': 3.4, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+      var clip = make(make(g, 'clipPath', { id: id }), 'path', {});
+      var pupil = make(make(g, 'g', { 'clip-path': 'url(#' + id + ')' }), 'circle', { r: 4.3, fill: INK });
+      return { g: g, white: white, clip: clip, pupil: pupil };
+    }
+    var eL = eye('alexEyeL'), eR = eye('alexEyeR');
+    var browAttr = { fill: 'none', stroke: INK, 'stroke-width': 4, 'stroke-linecap': 'round' };
+    var browL = make(face, 'path', browAttr), browR = make(face, 'path', browAttr);
+    var mouth = make(face, 'path', { stroke: INK, 'stroke-width': 3.4, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+    var sweat = make(head, 'path', { d: 'M0 -13C7 -3 9 4 0 9C-9 4 -7 -3 0 -13Z', fill: '#eaf3ff', stroke: INK, 'stroke-width': 3 });
+
+    return function (p) {
+      set(root, { transform: 'translate(' + f1(p.x) + ' ' + p.y + ') scale(' + p.scale + ')' });
+      var hip = [0, -242 + p.bob], lr = p.lean * Math.PI / 180;
+      var S = [hip[0] + 130 * Math.sin(lr), hip[1] - 130 * Math.cos(lr)];
+      var phi = (p.lean + p.neck) * Math.PI / 180;
+      var H = [S[0] + 76 * Math.sin(phi), S[1] - 76 * Math.cos(phi)];
+      [[legFar, p.footFar], [legNear, p.footNear]].forEach(function (a) {
+        var k = ik(hip, a[1], 127, 123, -1); set(a[0], { points: pts([hip, k.e, k.h]) });
+      });
+      set(torso, { x1: hip[0], y1: hip[1], x2: S[0], y2: S[1] });
+      set(neck, { x1: S[0], y1: S[1], x2: S[0] + 20 * Math.sin(phi), y2: S[1] - 20 * Math.cos(phi) });
+      [[armFar, handFar, p.swingFar, -1], [armNear, handNear, p.swingNear, 1]].forEach(function (a) {
+        var k = ik(S, [S[0] + a[2] + a[3] * 22, S[1] + 188], 100, 100, 1);
+        set(a[0], { points: pts([S, k.e, k.h]) }); set(a[1], { cx: k.h[0], cy: k.h[1] });
+      });
+      set(head, { transform: 'translate(' + f1(H[0]) + ' ' + f1(H[1]) + ') rotate(' + p.tilt.toFixed(2) + ')' });
+      var fx = p.turn * 20, esp = 17 - 3 * Math.abs(p.turn);
+      set(face, { transform: 'translate(' + fx.toFixed(1) + ' ' + (-7 * p.up).toFixed(1) + ')' });
+      var w = 9.5 + 1.2 * Math.max(0, p.eye - 1), ld = lens(w, 7 - 19 * p.eye, 7 + 5 * p.eye);
+      [[eL, -esp], [eR, esp]].forEach(function (a) {
+        var e = a[0];
+        set(e.g, { transform: 'translate(' + a[1].toFixed(1) + ' 2)' });
+        set(e.white, { d: ld, fill: p.eye < .06 ? 'none' : '#fff' }); set(e.clip, { d: ld });
+        set(e.pupil, { cx: p.lookX.toFixed(1), cy: p.lookY.toFixed(1) });
+      });
+      var by = -17 - p.brow, bt = p.worry;
+      set(browL, { d: 'M' + f1(-esp - 14) + ' ' + f1(by + bt * .4) + 'Q' + f1(-esp - 2) + ' ' + f1(by - 4) + ' ' + f1(-esp + 9) + ' ' + f1(by - bt) });
+      set(browR, { d: 'M' + f1(esp + 14) + ' ' + f1(by + bt * .4) + 'Q' + f1(esp + 2) + ' ' + f1(by - 4) + ' ' + f1(esp - 9) + ' ' + f1(by - bt) });
+      var o = p.open, mw = 11 - 3 * o;
+      set(mouth, { transform: 'translate(' + (fx * .15).toFixed(1) + ' 29)', fill: o > .05 ? '#fff' : 'none',
+        d: 'M' + (-mw) + ' 0Q0 ' + f1(p.frown - 8 * o) + ' ' + mw + ' 0Q0 ' + f1(p.frown + 20 * o) + ' ' + (-mw) + ' 0Z' });
+      set(sweat, { opacity: p.sweat.toFixed(2), transform: 'translate(' + f1(47 + fx * .2) + ' ' + f1(-28 + 16 * p.sweat) + ')' });
+    };
+  }
+
+  /* ================= PEDESTRIANS (one component, three distinct specs) ================= */
+  function createPedestrian(parent, s) {
+    var root = make(parent, 'g', { transform: 'translate(' + s.x + ' ' + s.y + ') scale(' + s.scale + ')' });
+    make(root, 'ellipse', { cx: 0, cy: 4, rx: 80, ry: 13, fill: '#1d2036', opacity: .22 });
+    var limb = { fill: 'none', stroke: '#2b2a3a', 'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+    function leg(d) { make(root, 'polyline', Object.assign({}, limb, { points: d, stroke: s.pants, 'stroke-width': 17 })); }
+    leg('-14,-225 -24,-116 -30,-4'); leg('14,-225 24,-116 30,-4');
+    make(root, 'path', { d: 'M-30 -4H-48M30 -4H48', stroke: '#2b2a3a', 'stroke-width': 12, 'stroke-linecap': 'round' });
+    var hairBack = make(root, 'g', {});
+    make(root, 'path', { d: s.female ? 'M-34 -358Q0 -372 34 -358L46 -222Q0 -208 -46 -222Z' : 'M-40 -358Q0 -372 40 -358L31 -222Q0 -214 -31 -222Z',
+      fill: s.shirt, stroke: '#2b2a3a', 'stroke-width': 4, 'stroke-linejoin': 'round' });
+    make(root, 'path', { d: 'M0 -364V-380', stroke: s.skin, 'stroke-width': 14 });
+    function arm() {
+      return { up: make(root, 'polyline', Object.assign({}, limb, { stroke: s.shirt, 'stroke-width': 14 })),
+        low: make(root, 'line', Object.assign({}, limb, { stroke: s.skin, 'stroke-width': 10 })) };
+    }
+    var aL = arm(), aR = arm();
+    var phone = null;
+    if (s.phone) {
+      phone = make(root, 'g', {});
+      make(phone, 'rect', { x: -15, y: -26, width: 30, height: 50, rx: 6, fill: '#232234' });
+      make(phone, 'rect', { x: -11, y: -21, width: 22, height: 38, rx: 3, fill: '#b9d2ff' });
+    }
+    var hL = make(root, 'circle', { r: 9, fill: s.skin, stroke: '#2b2a3a', 'stroke-width': 3 });
+    var hR = make(root, 'circle', { r: 9, fill: s.skin, stroke: '#2b2a3a', 'stroke-width': 3 });
+    var head = make(root, 'g', {}), back = make(head, 'g', {});
+    make(head, 'path', { d: s.head, fill: s.skin, stroke: '#2b2a3a', 'stroke-width': 4 });
+    make(head, 'path', { d: s.hair, fill: s.hairColor });
+    if (s.female) make(back, 'path', { d: 'M-42 -14Q-44 -60 0 -58Q44 -60 42 -14L52 50Q30 62 22 40H-22Q-30 62 -52 50Z', fill: s.hairColor });
+    var face = make(head, 'g', {});
+    var dotL = make(face, 'circle', { r: 4.5, fill: '#2b2a3a' }), dotR = make(face, 'circle', { r: 4.5, fill: '#2b2a3a' });
+    var line = { fill: 'none', stroke: '#2b2a3a', 'stroke-width': 3.5, 'stroke-linecap': 'round' };
+    var brows = make(face, 'path', line), mouth = make(face, 'path', line);
+
+    return function (p) {
+      [[aL, hL, p.left, -1], [aR, hR, p.right, 1]].forEach(function (a) {
+        var S = [a[3] * 30, -350], k = ik(S, a[2], 68, 66, -a[3]);
+        set(a[0].up, { points: pts([S, k.e]) });
+        set(a[0].low, { x1: k.e[0], y1: k.e[1], x2: k.h[0], y2: k.h[1] });
+        set(a[1], { cx: k.h[0], cy: k.h[1] });
+      });
+      if (phone) set(phone, { transform: 'translate(' + f1(p.phoneAt[0]) + ' ' + f1(p.phoneAt[1]) + ')' });
+      var tr = 'translate(' + f1(p.turn * 5) + ' ' + f1(-418 + p.down * 10) + ') rotate(' + f1(p.turn * 5) + ')';
+      set(head, { transform: tr });
+      var fx = p.turn * 17, fy = p.down * 12 - p.up * 9;
+      set(face, { transform: 'translate(' + f1(fx) + ' ' + f1(fy) + ')' });
+      set(dotL, { cx: -14, cy: 0 }); set(dotR, { cx: 14, cy: 0 });
+      var c = p.confused;
+      set(brows, { d: 'M-23 ' + f1(-13 - 2 * c) + 'L-7 ' + f1(-13 - 9 * c) + 'M7 ' + f1(-13 - 4 * c) + 'L23 ' + f1(-13 + c) });
+      set(mouth, { d: 'M-10 22Q-4 ' + f1(22 - 7 * c) + ' 1 21T11 ' + f1(22 - 2 * c) });
+    };
+  }
+
+  /* ================= CITY ================= */
+  var city = $('city');
+  function rect(x, y, w, h, fill, extra) { return make(city, 'rect', Object.assign({ x: x, y: y, width: w, height: h, fill: fill }, extra || {})); }
+  // distant skyline
+  [[-20, 360, 170], [150, 190, 150], [300, 300, 130], [410, 110, 200], [640, 200, 140], [900, 60, 200]].forEach(function (b) {
+    rect(b[0], b[1], b[2], 1200, '#bccadb');
+    for (var y = b[1] + 30; y < 900; y += 54) rect(b[0] + 18, y, b[2] - 36, 18, '#d4deea');
+  });
+  function building(x, y, w, wall, trim, cols, rows) {
+    rect(x, y, w, 1330 - y, wall); rect(x - 8, y, w + 16, 24, trim);
+    var cw = (w - 40) / cols;
+    for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
+      var wx = x + 20 + c * cw + 10, wy = y + 60 + r * 122;
+      rect(wx, wy, cw - 20, 86, 'url(#gGlass)', { stroke: trim, 'stroke-width': 6 });
+      make(city, 'path', { d: 'M' + (wx + 6) + ' ' + (wy + 52) + 'L' + (wx + 40) + ' ' + (wy + 8), stroke: '#fff', 'stroke-width': 5, opacity: .35 });
+    }
+  }
+  building(-30, 380, 450, '#8e9bb0', '#6c7890', 3, 5);
+  building(420, 250, 690, '#a7a3b4', '#7f7a90', 5, 5);
+  // shopfronts
+  function shop(x, w, frame, awnA, awnB) {
+    rect(x, 1030, w, 300, frame);
+    rect(x + 16, 1096, w - 110, 214, 'url(#gGlass)'); rect(x + w - 82, 1096, 66, 234, '#4b5973');
+    rect(x + 16 + (w - 110) / 2 - 4, 1096, 8, 214, frame);
+    make(city, 'path', { d: 'M' + (x + 36) + ' 1270L' + (x + 130) + ' 1112M' + (x + 78) + ' 1270L' + (x + 142) + ' 1162', stroke: '#fff', 'stroke-width': 8, opacity: .28 });
+    for (var i = 0, n = Math.floor(w / 46), sw = w / n; i < n; i++)
+      make(city, 'path', { d: 'M' + (x + i * sw) + ' 1036h' + sw + 'v52q' + (-sw / 2) + ' 24 ' + (-sw) + ' 0z', fill: i % 2 ? awnB : awnA });
+  }
+  shop(0, 400, '#6f7b93', '#5d7f95', '#dfe6ee');
+  shop(440, 300, '#85809a', '#6a6890', '#e4e1ec');
+  shop(760, 320, '#7a7690', '#4f7478', '#dbe7e7');
+  // sidewalk, curb, road
+  rect(-20, 1330, 1120, 480, 'url(#gWalk)');
+  for (var i = -2; i < 10; i++) make(city, 'path', { d: 'M' + (540 + (i * 150 - 520) * .72) + ' 1330L' + (540 + (i * 150 - 520) * 1.35) + ' 1810', stroke: '#969dab', 'stroke-width': 3 });
+  [1420, 1560, 1700].forEach(function (y) { rect(-20, y, 1120, 3, '#969dab'); });
+  rect(-20, 1808, 1120, 28, '#e0e3e9'); rect(-20, 1836, 1120, 104, '#4d5366');
+  for (i = 0; i < 6; i++) rect(i * 220 - 20, 1884, 110, 10, '#d8dbe4');
+  // streetlight, planters, bin
+  make(city, 'path', { d: 'M56 1480V620Q56 560 120 560H168', fill: 'none', stroke: '#3f465b', 'stroke-width': 18, 'stroke-linecap': 'round' });
+  make(city, 'path', { d: 'M142 566h66l-12 30h-42z', fill: '#e8eef7', stroke: '#3f465b', 'stroke-width': 6 });
+  rect(34, 1450, 44, 34, '#3f465b');
+  function planter(x) {
+    [[-26, -76, 34], [20, -84, 38], [0, -112, 34]].forEach(function (c) { make(city, 'circle', { cx: x + c[0], cy: 1380 + c[1], r: c[2], fill: '#6f9488' }); });
+    rect(x - 52, 1326, 104, 60, '#5b6076', { rx: 8 });
+  }
+  planter(420); planter(790);
+  rect(1018, 1370, 54, 92, '#515970', { rx: 10 }); rect(1012, 1360, 66, 18, '#3f465b', { rx: 6 });
+
+  /* ================= PUBLIC SCREEN (graphics only, clipped to the screen) ================= */
+  var scr = $('screen');
+  make(scr, 'path', { d: 'M560 300V340M920 300V340', stroke: '#3a4055', 'stroke-width': 20 });
+  make(scr, 'rect', { x: 436, y: 326, width: 608, height: 528, rx: 22, fill: '#262b3d', stroke: '#12141f', 'stroke-width': 6 });
+  var inner = make(scr, 'g', { 'clip-path': 'url(#clipScreen)' });
+  make(inner, 'rect', { x: 456, y: 346, width: 568, height: 488, fill: 'url(#gScr)' });
+  // idle state before 4 s
+  var idle = make(inner, 'g', { fill: 'none', stroke: '#8fa6e0', 'stroke-width': 10, 'stroke-linecap': 'round' });
+  var idleArc = make(idle, 'circle', { cx: 740, cy: 590, r: 56, 'stroke-dasharray': '240 112' });
+  // calendar with crossed-out page
+  var cal = make(inner, 'g', {});
+  make(cal, 'rect', { x: -105, y: -92, width: 210, height: 192, rx: 18, fill: '#f4f6fd' });
+  make(cal, 'path', { d: 'M-105 -44V-74Q-105 -92 -87 -92H87Q105 -92 105 -74V-44Z', fill: '#e0636f' });
+  make(cal, 'path', { d: 'M-56 -112V-72M56 -112V-72', stroke: '#c9d2ee', 'stroke-width': 14, 'stroke-linecap': 'round' });
+  for (i = 0; i < 12; i++) make(cal, 'rect', { x: -84 + (i % 4) * 45, y: -24 + Math.floor(i / 4) * 38, width: 30, height: 24, rx: 4, fill: i === 5 ? '#33406b' : '#c6cde3' });
+  var cross = make(cal, 'path', { d: 'M-80 -30L80 84M80 -30L-80 84', fill: 'none', stroke: '#e0455a', 'stroke-width': 18, 'stroke-linecap': 'round', pathLength: 100, 'stroke-dasharray': '100 100' });
+  // "previous day" rewind symbol
+  var rew = make(inner, 'g', { fill: '#c9d6ff' });
+  make(rew, 'path', { d: 'M0 0L40 -30V30ZM42 0L82 -30V30Z' });
+  // question mark
+  var q = make(inner, 'g', {});
+  make(q, 'path', { d: 'M-52 -62Q-52 -118 4 -118Q60 -118 58 -66Q56 -34 22 -14Q2 -2 2 30', fill: 'none', stroke: '#ffd166', 'stroke-width': 34, 'stroke-linecap': 'round' });
+  make(q, 'circle', { cx: 2, cy: 90, r: 21, fill: '#ffd166' });
+  // confused faces
+  var faces = [0, 1, 2, 3].map(function () {
+    var g = make(inner, 'g', {});
+    make(g, 'circle', { r: 45, fill: '#c9d6ff' });
+    make(g, 'path', { d: 'M-22 -20L-8 -26M8 -22L22 -20M-18 20Q-9 10 0 18T18 17', fill: 'none', stroke: '#232a4a', 'stroke-width': 5, 'stroke-linecap': 'round' });
+    make(g, 'circle', { cx: -14, cy: -6, r: 5.5, fill: '#232a4a' }); make(g, 'circle', { cx: 14, cy: -6, r: 5.5, fill: '#232a4a' });
+    return g;
+  });
+  var band = make(inner, 'rect', { x: 456, y: 346, width: 568, height: 14, fill: '#fff', opacity: 0 });
+
+  /* ================= CAST: back to front ================= */
+  var people = $('people');
+  var ped3 = createPedestrian(people, { x: 232, y: 1380, scale: .56, shirt: '#e8873a', pants: '#4a4660', skin: '#e9b78f', hairColor: '#2a1c18',
+    head: 'M-38 -22Q-38 -46 0 -46Q38 -46 38 -22V16Q36 46 0 46Q-36 46 -38 16Z', hair: 'M-40 -16Q-44 -52 0 -52Q44 -52 40 -16Q34 -34 0 -33Q-34 -34 -40 -16Z' });
+  var ped1 = createPedestrian(people, { x: 678, y: 1500, scale: .68, phone: true, shirt: '#3f9d6b', pants: '#37425e', skin: '#c98f68', hairColor: '#1d1720',
+    head: 'M0 -46C26 -46 40 -26 40 0C40 30 20 48 0 48C-20 48 -40 30 -40 0C-40 -26 -26 -46 0 -46Z', hair: 'M-42 -4Q-52 -58 4 -56Q50 -56 42 -6Q32 -36 8 -32Q-14 -22 -34 -28Z' });
+  var ped2 = createPedestrian(people, { x: 934, y: 1580, scale: .72, phone: true, female: true, shirt: '#8a5cc2', pants: '#3d3a56', skin: '#f0c4a0', hairColor: '#5a3326',
+    head: 'M0 -43C24 -43 37 -25 37 0C37 28 18 44 0 44C-18 44 -37 28 -37 0C-37 -25 -24 -43 0 -43Z', hair: 'M-40 8Q-48 -54 0 -52Q48 -54 40 8Q34 -24 14 -30Q-6 -14 -36 -16Z' });
+  var alex = createAlex(people);
+
+  /* ================= TIMELINE ================= */
+  var STRIDE = 170, SCALE = 1.1;
+  // linear walk for the first two seconds, easing to a stop by 3.5 s
+  function alexX(t) { return t < 2 ? 95 + 130 * t : t < 3.5 ? 355 + 130 * (t - 2) - 130 * (t - 2) * (t - 2) / 3 : 452.5; }
+  var F = {
+    turn: curve([[0, .65], [.5, .65], [.8, -.6], [1.15, -.6], [1.45, .75], [2.2, .75], [2.55, -.55], [2.95, -.55], [3.3, .7], [4, .7], [4.4, .55], [8, .45]]),
+    up: curve([[0, 0], [4.1, 0], [4.7, 1], [8, 1]]),
+    tilt: curve([[0, 4], [2, 5], [4.1, 0], [4.8, -9], [8, -11]]),
+    lean: curve([[0, 7], [2, 6], [3.5, 3], [4.8, -2], [6, -3], [8, -4]]),
+    eye: curve([[0, .72], [2, .75], [3.2, .9], [4.7, 1], [5.9, 1], [6.4, 1.16], [8, 1.2]]),
+    brow: curve([[0, 0], [2.4, 2], [4.8, 4], [6.2, 5], [6.6, 10], [8, 10]]),
+    worry: curve([[0, 4], [4.5, 4], [6.6, 6], [8, 7]]),
+    open: curve([[0, 0], [4.9, 0], [5.4, .3], [6.2, .35], [6.7, .75], [8, .65]]),
+    cs: curve([[0, 1], [4, 1.05], [5.1, 1.36], [5.9, 1.4], [6.9, 1.48], [8, 1.58]]),
+    cx: curve([[0, 540], [4, 540], [5.1, 690], [5.9, 690], [6.9, 695], [8, 695]]),
+    cy: curve([[0, 960], [4, 970], [5.1, 790], [5.9, 810], [6.9, 990], [8, 1005]])
+  };
+  var mix = function (a, b, u) { return [lerp(a[0], b[0], u), lerp(a[1], b[1], u)]; };
+
+  function render(t) {
+    // camera
+    var cs = F.cs(t), cx = clamp(F.cx(t), 540 / cs, 1080 - 540 / cs), cy = clamp(F.cy(t), 960 / cs, 1920 - 960 / cs);
+    set($('cam'), { transform: 'translate(540 960) scale(' + cs.toFixed(4) + ') translate(' + f1(-cx) + ' ' + f1(-cy) + ')' });
+
+    // Alex: the planted foot stays put because the gait is driven by distance walked
+    var x = alexX(t), speed = t < 2 ? 1 : clamp(1 - (t - 2) / 1.5, 0, 1);
+    var phase = (x - 95) / (STRIDE * SCALE), w = sm(speed * 2.2);
+    function foot(offset, rest) {
+      var p = (phase + offset) % 1, rel, lift = 0;
+      if (p < .5) rel = STRIDE * (.25 - p);
+      else { var u = (p - .5) * 2; rel = STRIDE * (-.25 + .5 * sm(u)); lift = 34 * Math.sin(Math.PI * u); }
+      return [lerp(rest, rel, w), -lift * w];
+    }
+    var fn = foot(0, 30), ff = foot(.5, -26);
+    var swing = 46 * Math.cos(phase * 2 * Math.PI) * w;
+    var br = Math.sin(t * 2.4), shake = ramp(t, 6.8, 7.2);
+    alex({
+      x: x, y: 1752, scale: SCALE,
+      bob: lerp(br * 1.5, 7 * Math.abs(Math.sin(phase * 2 * Math.PI)), w),
+      footNear: fn, footFar: ff, swingNear: -swing, swingFar: swing,
+      lean: F.lean(t), neck: F.tilt(t) * .6 + 1.2 * Math.sin(t * 27) * shake,
+      tilt: F.tilt(t), turn: F.turn(t), up: F.up(t),
+      eye: (t > 1.72 && t < 1.82) || (t > 3.85 && t < 3.95) ? .08 : F.eye(t),
+      lookX: F.turn(t) * 5, lookY: lerp(1, -3, F.up(t)),
+      brow: F.brow(t), worry: F.worry(t), frown: -4 - 4 * ramp(t, 2, 3), open: F.open(t), sweat: ramp(t, 6.9, 7.4)
+    });
+
+    // pedestrians never move their feet
+    var watch = ramp(t, 4.3, 4.9);
+
+    var r1 = ramp(t, 2.0, 2.55);
+    var ph1 = mix(mix([6, -300], [2, -282], r1), [20, -268], watch);
+    ped1({ left: [ph1[0] - 15, ph1[1] + 14], right: mix([ph1[0] + 15, ph1[1] + 14], [52, -226], watch * (1 - r1 * 0)), phoneAt: ph1,
+      down: 1 - r1, up: watch, confused: r1,
+      turn: lerp(curve([[2.4, 0], [2.85, -.8], [3.4, -.8], [3.85, .8], [4.3, .8]])(t), .35, watch) });
+
+    var t2 = ramp(t, 2.3, 2.8) * (1 - ramp(t, 3.6, 4));
+    var ph2 = mix([-8, -298], [10, -270], watch);
+    ped2({ left: [ph2[0] - 14, ph2[1] + 14], right: mix([ph2[0] + 15, ph2[1] + 14], [24, -372], watch), phoneAt: ph2,
+      down: (1 - t2) * (1 - watch), up: watch, turn: lerp(-.9 * t2, -.7, watch), confused: .45 + .55 * ramp(t, 1.6, 2.6) });
+
+    var look = curve([[0, -.2], [.35, .85], [1.0, .85], [1.45, -.85], [2.0, -.85], [2.4, .9], [4.2, .9], [4.8, .65]])(t);
+    var ask = ramp(t, 2.2, 2.75) * (1 - watch);
+    ped3({ left: mix([-48, -226], [-58, -240], ask), right: mix([48, -226], [100, -332 + 5 * Math.sin(t * 6)], ask),
+      turn: look, down: 0, up: watch, confused: .6 + .4 * ramp(t, 2, 2.6) });
+
+    // screen
+    var on = ramp(t, 3.95, 4.3), idleOp = 1 - on;
+    set(idle, { opacity: idleOp.toFixed(2) });
+    set(idleArc, { transform: 'rotate(' + f1(t * 160 % 360) + ' 740 590)' });
+    function pop(g, x, y, a, base) {
+      var u = ramp(t, a, a + .35), s = (base || 1) * (u + .18 * Math.sin(Math.PI * u));
+      set(g, { transform: 'translate(' + f1(x) + ' ' + f1(y) + ') scale(' + Math.max(s, .001).toFixed(3) + ')', opacity: u > 0 ? 1 : 0 });
+    }
+    pop(cal, 604, 500, 4.05);
+    set(cross, { 'stroke-dashoffset': f1(100 - 100 * ramp(t, 4.55, 5.05)), opacity: t > 4.55 ? 1 : 0 });
+    pop(rew, 551, 646, 4.7, .8);
+    pop(q, 880, 520 + 6 * Math.sin(t * 3), 4.9, 1.1);
+    faces.forEach(function (g, k) { pop(g, 536 + k * 136, 742 + 5 * Math.sin(t * 3 + k * 1.6), 5.1 + k * .15); });
+    var glitch = (t > 4.0 && t < 4.15) || (t > 6.5 && t < 6.66) || (t > 7.6 && t < 7.7);
+    set(inner, { transform: glitch ? 'translate(' + f1(5 * Math.sin(t * 190)) + ' 0)' : '' });
+    set(band, { opacity: glitch ? .3 : 0, y: f1(346 + (t * 1900) % 470) });
+
+    // light
+    set($('screenGlow'), { opacity: (.12 + .68 * on).toFixed(3) });
+    set($('shade'), { opacity: (.26 * ramp(t, 4, 4.8)).toFixed(3) });
+    set($('dread'), { opacity: (.2 * ramp(t, 6.4, 7.8)).toFixed(3) });
+  }
+
+  /* ================= PLAYER ================= */
+  var t = 0, playing = true, last = 0;
+  var btnPlay = $('btnPlay'), scrub = $('scrub'), out = $('time');
+  function sync() {
+    scrub.value = t; out.textContent = t.toFixed(2) + ' / ' + D.toFixed(2) + ' s';
+    btnPlay.textContent = playing ? 'Pause' : (t >= D ? 'Play again' : 'Play');
+  }
+  function frame(ts) {
+    if (playing) {
+      if (!last) last = ts;
+      t += (ts - last) / 1000; last = ts;
+      if (t >= D) { t = D; playing = false; last = 0; }
+      render(t); sync();
+    }
+    requestAnimationFrame(frame);
+  }
+  function replay() { t = 0; playing = true; last = 0; }
+  btnPlay.addEventListener('click', function () { if (t >= D) replay(); else { playing = !playing; last = 0; } sync(); });
+  $('btnReplay').addEventListener('click', function () { replay(); sync(); });
+  scrub.addEventListener('input', function () { playing = false; last = 0; t = clamp(parseFloat(scrub.value) || 0, 0, D); render(t); sync(); });
+  window.__seek = function (x) { playing = false; last = 0; t = clamp(x, 0, D); render(t); sync(); };
+  render(0); sync(); requestAnimationFrame(frame);
+})();
+</script>
